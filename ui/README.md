@@ -125,6 +125,8 @@ a battery charge limit (System Settings → Battery), set it to about 80 %.
 - **Edit skill** (in the `⋯` menu on phones) and **Ask Claude** (on Profile): describe a change in
   plain words and Claude updates the skill or your `profile.yaml`.
 - **New session** clears Claude's memory for that tab; **Compact** shrinks it but keeps the gist.
+- Between your answers Claude keeps working in the same process, so the Apply browser stays open
+  with the form as it was. **Stop** and **New session** close it.
 - **History** lists every run; **Profile** edits `input/profile.yaml`.
 - The button at the top right switches between system, light and dark theme.
 
@@ -151,8 +153,8 @@ npm run lint       # ESLint + Prettier (npm run format fixes formatting)
 
 A server restart interrupts a running Claude task, so use `./start.sh` for real runs.
 
-How it works, in short: a small Node server (`ui/server`) starts `claude -p` in the repo root for
-each run, so the skills, `CLAUDE.md` and MCP servers load as in the terminal. It streams Claude's
+How it works, in short: a small Node server (`ui/server`) keeps one `claude -p` process per tab
+alive between turns (in the repo root), so the skills, `CLAUDE.md` and MCP servers load as in the terminal. It streams Claude's
 output to the page (`ui/web`, React) over a WebSocket and stores runs in `ui/data/jobhunt.db`
 (gitignored, contains personal data). Each tab's model, MCP servers and approval rules are in
 `ui/server/src/config.ts`.

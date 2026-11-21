@@ -31,7 +31,7 @@ import {
   writeProfile,
 } from '../files/profile.ts';
 import { decide } from '../mcp/approvals.ts';
-import { isRunning, sendToRun, setTabSession, startRun, stopRun } from '../runner/runner.ts';
+import { endSession, isRunning, sendToRun, startRun, stopRun } from '../runner/runner.ts';
 import { getTabSession, listRuns, runEvents } from '../store/db.ts';
 
 export const apiRouter = Router();
@@ -139,7 +139,7 @@ apiRouter.post(
   (req: Request<{ tab: string }>, res: Reply<{ ok: true }>) => {
     const tab = tabFor(req, res, true);
     if (!tab) return;
-    setTabSession(tab.id, null);
+    endSession(tab.id);
     res.json({ ok: true });
   },
 );

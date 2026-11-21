@@ -1,13 +1,11 @@
 import { Router, type Request, type Response } from 'express';
-import { findRunTab } from '../store/db.ts';
+import { MCP_SERVER_NAME } from '../config.ts';
+import { currentTurn } from '../runner/runner.ts';
 import { decide, requestApproval } from './approvals.ts';
 
 // A minimal MCP server (Streamable HTTP, JSON-RPC 2.0) with one tool, `approve`, that Claude Code
-// calls through --permission-prompt-tool whenever a tool needs permission. Each run gets its own
-// URL (/mcp/<runId>) so a request is tied to the run and tab it came from.
-
-export const MCP_SERVER_NAME = 'jobhunt_ui';
-export const PERMISSION_TOOL = `mcp__${MCP_SERVER_NAME}__approve`;
+// calls through --permission-prompt-tool whenever a tool needs permission. Each claude process gets
+// its own URL (/mcp/<procId>) so a request lands on the turn that process is running.
 
 /** Claude Code drops a tool call that shows no progress for 300 s; report progress well before. */
 const PROGRESS_EVERY_MS = 30_000;
@@ -26,62 +24,65 @@ interface RpcRequest {
 
 export const mcpRouter = Router();
 
-mcpRouter.post('/:runId', (req: Request<{ runId: string }, unknown, RpcRequest>, res: Response) => {
-  const msg = req.body;
-  // Notifications (no id) need no answer.
-  if (msg.id === undefined) return void res.status(202).end();
+mcpRouter.post(
+  '/:procId',
+  (req: Request<{ procId: string }, unknown, RpcRequest>, res: Response) => {
+    const msg = req.body;
+    // Notifications (no id) need no answer.
+    if (msg.id === undefined) return void res.status(202).end();
 
-  const reply = (result: unknown): void => void res.json({ jsonrpc: '2.0', id: msg.id, result });
+    const reply = (result: unknown): void => void res.json({ jsonrpc: '2.0', id: msg.id, result });
 
-  switch (msg.method) {
-    case 'initialize':
-      return reply({
-        protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
-        capabilities: { tools: {} },
-        serverInfo: { name: MCP_SERVER_NAME, version: '1.0.0' },
-      });
-    case 'tools/list':
-      return reply({
-        tools: [
-          {
-            name: 'approve',
-            description: 'Asks the user in the Job Hunt web UI to allow or deny a tool call.',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                tool_name: { type: 'string' },
-                input: { type: 'object' },
-                tool_use_id: { type: 'string' },
+    switch (msg.method) {
+      case 'initialize':
+        return reply({
+          protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
+          capabilities: { tools: {} },
+          serverInfo: { name: MCP_SERVER_NAME, version: '1.0.0' },
+        });
+      case 'tools/list':
+        return reply({
+          tools: [
+            {
+              name: 'approve',
+              description: 'Asks the user in the Job Hunt web UI to allow or deny a tool call.',
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  tool_name: { type: 'string' },
+                  input: { type: 'object' },
+                  tool_use_id: { type: 'string' },
+                },
+                required: ['tool_name', 'input'],
               },
-              required: ['tool_name', 'input'],
             },
-          },
-        ],
-      });
-    case 'tools/call':
-      return void handleApprove(Number(req.params.runId), msg, res);
-    case 'ping':
-      return reply({});
-    default:
-      res.json({
-        jsonrpc: '2.0',
-        id: msg.id,
-        error: { code: -32601, message: `Unknown method ${msg.method}` },
-      });
-  }
-});
+          ],
+        });
+      case 'tools/call':
+        return void handleApprove(Number(req.params.procId), msg, res);
+      case 'ping':
+        return reply({});
+      default:
+        res.json({
+          jsonrpc: '2.0',
+          id: msg.id,
+          error: { code: -32601, message: `Unknown method ${msg.method}` },
+        });
+    }
+  },
+);
 
 // No server-initiated stream and no session to end.
-mcpRouter.all('/:runId', (_req, res) => void res.status(405).end());
+mcpRouter.all('/:procId', (_req, res) => void res.status(405).end());
 
 /**
  * Answers as an SSE stream so the response can stay open for as long as the user takes, with
  * progress notifications to keep Claude Code from timing the call out.
  */
-async function handleApprove(runId: number, msg: RpcRequest, res: Response): Promise<void> {
-  const tab = findRunTab(runId);
+async function handleApprove(procId: number, msg: RpcRequest, res: Response): Promise<void> {
+  const turn = currentTurn(procId);
   const args = msg.params?.arguments;
-  if (!tab || msg.params?.name !== 'approve' || !args?.tool_name) {
+  if (!turn || msg.params?.name !== 'approve' || !args?.tool_name) {
     res.json({
       jsonrpc: '2.0',
       id: msg.id,
@@ -95,8 +96,8 @@ async function handleApprove(runId: number, msg: RpcRequest, res: Response): Pro
     void res.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
 
   const { id, decision } = requestApproval({
-    runId,
-    tab,
+    runId: turn.runId,
+    tab: turn.tab,
     toolName: args.tool_name,
     input: args.input,
   });

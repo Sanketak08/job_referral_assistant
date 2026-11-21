@@ -179,6 +179,17 @@ export function editPrompt(target: { profile: true } | { skill: string }, reques
  */
 export const APPROVAL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * How long a tab's claude process stays alive waiting for your next message. While it lives, its
+ * MCP servers keep their state (Playwright's browser keeps the half-filled form). After this, a
+ * reply resumes the session in a fresh process.
+ */
+export const IDLE_PROCESS_MS = 3 * 60 * 60 * 1000;
+
+/** The UI's own MCP server, passed to every run for permission prompts. */
+export const MCP_SERVER_NAME = 'jobhunt_ui';
+export const PERMISSION_TOOL = `mcp__${MCP_SERVER_NAME}__approve`;
+
 /** Prompt that asks Claude to compact the session it is resumed into. */
 export const COMPACT_PROMPT = '/compact';
 

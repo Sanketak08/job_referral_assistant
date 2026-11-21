@@ -1,5 +1,10 @@
-import { disallowedMcpServers, PORT, type TabPreset } from '../config.ts';
-import { MCP_SERVER_NAME, PERMISSION_TOOL } from '../mcp/permissionServer.ts';
+import {
+  disallowedMcpServers,
+  MCP_SERVER_NAME,
+  PERMISSION_TOOL,
+  PORT,
+  type TabPreset,
+} from '../config.ts';
 
 // Claude runs headless, so it cannot show the terminal's question picker.
 const HEADLESS_NOTE = [
@@ -11,13 +16,18 @@ const HEADLESS_NOTE = [
 ].join(' ');
 
 /** CLI arguments for one run. Prompts go to stdin as stream-json, so they can never be read as flags. */
-export function buildArgs(tab: TabPreset, runId: number, resumeSessionId: string | null): string[] {
+/** `procId` identifies the live claude process, so permission requests find their turn. */
+export function buildArgs(
+  tab: TabPreset,
+  procId: number,
+  resumeSessionId: string | null,
+): string[] {
   const disallowed = ['AskUserQuestion', ...disallowedMcpServers(tab).map((s) => `mcp__${s}`)];
   // The tab's own servers are pre-approved; anything else that needs permission comes to the UI.
   const allowed = tab.mcpServers.map((s) => `mcp__${s}`);
   const permissionServer = {
     mcpServers: {
-      [MCP_SERVER_NAME]: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${runId}` },
+      [MCP_SERVER_NAME]: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${procId}` },
     },
   };
 
