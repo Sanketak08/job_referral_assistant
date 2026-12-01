@@ -2,8 +2,13 @@
   --group boards     Tier 4 extra boards (Xing, Reed, NoFluffJobs, BerlinStartupJobs)
   --group companies  Tier 2 target companies with ats: custom (Booking.com, Zalando, Meta, Personio)
   (default: both)
+  --group wttj --from <rows.json>
+                     Tier 5 Welcome to the Jungle: no fetching here. The rows were collected by Claude in
+                     Chrome (logged-in pages); this only applies the freshness and snapshot rules to them.
+                     Rows: [{"title", "company", "location", "link", "posted"}], posted = card text such as
+                     "3 days ago" / "Yesterday", or the ISO datePosted from the job page.
 
-Usage: python fetch_boards.py <out_fresh_json> [--group boards|companies] [--no-snapshot-update] [--only Xing,Reed]
+Usage: python fetch_boards.py <out_fresh_json> [--group boards|companies|wttj] [--from rows.json] [--no-snapshot-update] [--only Xing,Reed]
 
 Each board in job_search.discovery.jobspy_mcp.extra_boards.boards is either
   type: list  -> load every url built from queries x locations, read job cards with CSS selectors
@@ -38,9 +43,12 @@ OUT = sys.argv[1]
 UPDATE = '--no-snapshot-update' not in sys.argv
 ONLY = set(sys.argv[sys.argv.index('--only') + 1].split(',')) if '--only' in sys.argv else None
 GROUP = sys.argv[sys.argv.index('--group') + 1] if '--group' in sys.argv else 'all'
+FROM = sys.argv[sys.argv.index('--from') + 1] if '--from' in sys.argv else None
+if GROUP == 'wttj' and not FROM:
+    sys.exit('--group wttj needs --from <rows.json> (rows collected with Claude in Chrome)')
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36'
 CONSENT = ['Accept all', 'Accept All', 'Alle akzeptieren', 'Akzeptieren', 'Accept', 'Akkoord']
-AGE = re.compile(r'\b(\d+)\s*(min|minute|hr|hour|day|week)s?\s+ago\b', re.I)
+AGE = re.compile(r'\b(\d+|an?)\s*(min|minute|hr|hour|day|week)s?\s+ago\b', re.I)
 UNIT = {'min': 'minutes', 'minute': 'minutes', 'hr': 'hours', 'hour': 'hours', 'day': 'days', 'week': 'weeks'}
 
 CARDS_JS = r"""(c) => [...document.querySelectorAll(c.card)].map(el => {
@@ -63,7 +71,8 @@ def age_to_date(text):
         return now, False
     m = AGE.search(text)
     if m:
-        return now - dt.timedelta(**{UNIT[m.group(2).lower()]: int(m.group(1))}), False
+        n = 1 if m.group(1).lower() in ('a', 'an') else int(m.group(1))
+        return now - dt.timedelta(**{UNIT[m.group(2).lower()]: n}), False
     m = re.search(r'\b(today|yesterday)\b', text, re.I)
     if m:
         day = LOCAL_TODAY - dt.timedelta(days=m.group(1).lower() == 'yesterday')
@@ -161,6 +170,27 @@ def fetch_links(page, c):
     return out
 
 
+def from_collected(page, c):
+    """Tier 5: rows Claude collected in Chrome. `posted` is an ISO date(time) or card text."""
+    out = []
+    for r in json.load(open(FROM, encoding='utf-8')):
+        if not (r.get('title') and r.get('link')):
+            continue
+        posted = (r.get('posted') or '').strip()
+        try:
+            date = dt.datetime.fromisoformat(posted.replace('Z', '+00:00'))
+            date_only = len(posted) <= 10
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=now.astimezone().tzinfo)
+        except ValueError:
+            date, date_only = age_to_date(posted)
+        out.append(dict(title=r['title'], company=r.get('company', ''), loc=r.get('location', ''), date=date,
+                        date_only=date_only, link=r['link'].split('?')[0].split('#')[0], desc='', source=c['name']))
+    if not out:
+        raise RuntimeError('0 rows in the collected file (were the job cards read?)')
+    return out
+
+
 def entry(v):
     """Snapshot entries were plain first_seen strings before last_seen was tracked."""
     return v if isinstance(v, dict) else {'first_seen': v, 'last_seen': now.isoformat()}
@@ -215,9 +245,12 @@ if GROUP in ('all', 'boards'):
 if GROUP in ('all', 'companies') and P['job_search']['discovery']['target_companies'].get('enabled', True):
     work += [(f"custom:{c['name']}", c, fetch_links, comp_snap.setdefault('companies', {}))
              for c in P['job_search']['discovery']['target_companies']['companies'] if c['ats'] == 'custom']
+if GROUP == 'wttj':
+    w = P['job_search']['discovery']['welcometothejungle']
+    work += [(w['name'], w, from_collected, board_snap.setdefault('boards', {}))]
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True)
-    page = browser.new_context(locale='en-GB', user_agent=UA).new_page()
+    browser = p.chromium.launch(headless=True) if any(w[2] is not from_collected for w in work) else None
+    page = browser.new_context(locale='en-GB', user_agent=UA).new_page() if browser else None
     for key, cfg, fetch, store in work:
         if ONLY and cfg['name'] not in ONLY:
             continue
@@ -228,7 +261,8 @@ with sync_playwright() as p:
             continue
         ok.append(f"{key} {len(out)}")
         diff(key, out, store)
-    browser.close()
+    if browser:
+        browser.close()
 
 fresh = [j for j in jobs if is_fresh(j)]
 for j in fresh:
@@ -238,7 +272,7 @@ json.dump(dict(jobs=fresh, log=log), open(OUT, 'w'), ensure_ascii=False)
 
 if UPDATE:
     os.makedirs(os.path.dirname(SNAP), exist_ok=True)
-    if GROUP in ('all', 'boards'):
+    if GROUP in ('all', 'boards', 'wttj'):
         json.dump(board_snap, open(SNAP, 'w', encoding='utf-8'))
     if GROUP in ('all', 'companies'):
         json.dump(comp_snap, open(COMP_SNAP, 'w', encoding='utf-8'))

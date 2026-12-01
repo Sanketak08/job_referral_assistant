@@ -16,7 +16,8 @@
       "mcp__apify",
       "mcp__apollo-io",
       "mcp__tavily",
-      "mcp__gmail"
+      "mcp__gmail",
+      "mcp__claude-in-chrome"
     ],
     "deny": []
   },

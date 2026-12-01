@@ -56,6 +56,8 @@ export function buildArgs(
     ...(tab.askTools?.length
       ? ['--settings', JSON.stringify({ permissions: { ask: tab.askTools } })]
       : []),
+    // Claude in Chrome only loads with --chrome; other tabs turn it off even if it is on by default.
+    tab.mcpServers.includes('claude-in-chrome') ? '--chrome' : '--no-chrome',
     '--append-system-prompt',
     HEADLESS_NOTE,
   ];

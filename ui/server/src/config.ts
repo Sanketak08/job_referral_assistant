@@ -47,6 +47,8 @@ const ALL_MCP_SERVERS = [
   'tavily',
   'jobspy',
   'gmail',
+  // Claude in Chrome (the user's logged-in Chrome); tabs that list it are started with --chrome.
+  'claude-in-chrome',
   'claude_ai_Indeed',
   'claude_ai_Gmail',
   'claude_ai_Google_Drive',
@@ -93,8 +95,9 @@ export const TABS: readonly TabPreset[] = [
     presetPrompt: '/job-search-phase',
     skill: 'job-search-phase',
     description: 'Finds jobs posted in the last 24 hours and ranks them against your profile.',
-    // Indeed (Tier 3b), JobSpy (Tier 4), and Tavily/Playwright/Apify for direct-form resolution.
-    mcpServers: ['claude_ai_Indeed', 'jobspy', 'tavily', 'playwright', 'apify'],
+    // Indeed (Tier 3b), JobSpy (Tier 4), Tavily/Playwright/Apify for direct-form resolution,
+    // and Claude in Chrome for Welcome to the Jungle (Tier 5, needs the user's login).
+    mcpServers: ['claude_ai_Indeed', 'jobspy', 'tavily', 'playwright', 'apify', 'claude-in-chrome'],
   },
   {
     id: 'apply',
@@ -105,8 +108,9 @@ export const TABS: readonly TabPreset[] = [
     skill: 'job-application-phase',
     description:
       'Fills each application form from your profile and waits for your OK before submitting.',
-    // Playwright fills the forms; Tavily finds the company's own page for aggregator links.
-    mcpServers: ['playwright', 'tavily'],
+    // Playwright fills the forms; Tavily finds the company's own page for aggregator links;
+    // Claude in Chrome applies on Welcome to the Jungle and is the last resort for apply links.
+    mcpServers: ['playwright', 'tavily', 'claude-in-chrome'],
     handoffPrompt: (jobs) =>
       `/job-application-phase Apply only to these jobs from the latest daily_jobs CSV, in this order:\n${jobList(jobs)}`,
   },
